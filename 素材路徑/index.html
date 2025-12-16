@@ -1,0 +1,1404 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FF14 素材購買路徑優化器</title>
+    
+    <!-- 1. 樣式庫 (Tailwind CSS) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. React 核心庫 (UMD 版本，適合無構建環境使用) -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- 3. Babel 編譯器 (用於在瀏覽器中直接運行 JSX 和 TypeScript) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+      /* 自定義滾動條樣式 */
+      ::-webkit-scrollbar {
+        width: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #1e293b;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #475569;
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+      }
+
+      /* 隱藏數字輸入框的上下箭頭 (Chrome, Safari, Edge, Opera) */
+      input[type=number]::-webkit-outer-spin-button,
+      input[type=number]::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+
+      /* 隱藏數字輸入框的上下箭頭 (Firefox) */
+      input[type=number] {
+        -moz-appearance: textfield;
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.2.3",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
+    "react/": "https://esm.sh/react@^19.2.3/"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+  <body class="bg-slate-950 text-slate-100 min-h-screen">
+    <div id="root"></div>
+
+    <!-- 4. 應用程式主邏輯 (Type 設為 text/babel 以便編譯) -->
+    <script type="text/babel" data-presets="typescript,react">
+      const { useState, useMemo, useCallback, useRef } = React;
+
+      // ==========================================
+      // 1. 類型定義 (TypeScript Interface)
+      // ==========================================
+      // Babel 會自動移除這些類型標註，但在開發時保留有助於閱讀
+      interface ShopItem {
+        item_name: string;
+        price: number;
+        npc_name: string;
+        city: string;
+        location: string;
+        full_location_raw: string;
+      }
+
+      interface CartItem {
+        item_name: string;
+        quantity: number;
+        price: number;
+      }
+
+      interface RouteStep {
+        npc_name: string;
+        city: string;
+        location: string;
+        items_to_buy: {
+          name: string;
+          quantity: number;
+          unit_price: number;
+          cost: number;
+        }[];
+        subtotal: number;
+      }
+
+      interface OptimizationResult {
+        totalShops: number;
+        totalCost: number;
+        routes: RouteStep[];
+      }
+
+      // ==========================================
+      // 2. 原始數據 (Raw Data)
+      // ==========================================
+      const RAW_DATA_BLOCK = `
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+楓木原木
+2
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+楓木木材
+9
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+錫礦
+2
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+銅礦
+2
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+砂岩
+2
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+花紋眼
+10
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+紅銅錠
+9
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+青銅錠
+9
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+青銅鉚釘
+13
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+莫柯草
+2
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+草線
+3
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+草布
+10
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+白雞之羽
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+柔軟的粗皮
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+鞣革
+8
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+結實的筋腱
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+枯骨
+9
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+骨片
+5
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+白珊瑚
+12
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+植物成長劑1型
+8
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+魚油
+8
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+黏膠
+8
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+楓樹樹汁
+3
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+岩鹽
+3
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+蒸餾水
+3
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+朱砂
+3
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+橡膠
+13
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+水銀
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+蜂巢
+5
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+桂皮
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+低語葡萄
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+雞胸肉
+58
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+尖叫菇
+5
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+蜂蜜
+2
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+水牛奶
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+山羊奶
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+雞蛋
+5
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+礦泉水
+4
+烏爾達哈：來生迴廊 | 藍玉大街國際市場素材商 |（x10，y9）
+獸脂蠟燭
+225
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+紅銅錠
+9
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+青銅錠
+9
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+青銅鉚釘
+13
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+莫柯草
+2
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+麥稈
+9
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+草棉
+10
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+白雞之羽
+4
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+鞣革
+8
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+硬革
+31
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+結實的筋腱
+4
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+柔韌的筋腱
+22
+烏爾達哈：來生迴廊 | 裁衣匠行會供應商 |（x13，y13）
+康乃馨
+13
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+銅礦
+2
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+鋅礦
+20
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+砂岩
+2
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+日長石原石
+68
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+榍石原石
+68
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+賽黃晶原石
+68
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+螢石原石
+68
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+孔雀石原石
+68
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+天青石原石
+68
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+花紋眼
+10
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+青銅錠
+9
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+鞣革
+8
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+硬革
+31
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+結實的筋腱
+4
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+枯骨
+9
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+骨片
+5
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+杜羊角
+23
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+蝙蝠牙
+25
+烏爾達哈：來生迴廊 | 雕金匠行會供應商 |（x10，y13）
+玻璃板
+53
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+楓木原木
+2
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+梣木原木
+12
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+楓木木材
+9
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+梣木木材
+43
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+楓樹枝
+6
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+銅沙
+6
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+鐵沙
+6
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+草線
+3
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+棉線
+22
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+柔軟的粗皮
+4
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+鞣革
+8
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+硬革
+31
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+骨片
+5
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+蝙蝠牙
+25
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+岩鹽
+3
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+朱砂
+3
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+蜂巢
+5
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+蝰蛇
+7
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+乳膠
+7
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+百獸之血
+7
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+人參
+8
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+提諾爾卡檞寄生
+8
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+妖紅花的葉子
+14
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+渾水
+14
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+蛞蝓的黏液
+19
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+水母傘帽
+24
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+小魔精的翅膀
+24
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+丁香花
+16
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+尖叫菇
+5
+烏爾達哈：**層 | 鍊金術士行會供應商 |（x9，y13）
+雞油菌
+10
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+楓木原木
+2
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+楓木木材
+9
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+錫礦
+2
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+銅礦
+2
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+砂岩
+2
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+花紋眼
+10
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+紅銅錠
+9
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+青銅錠
+9
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+青銅鉚釘
+13
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+莫柯草
+2
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+草線
+3
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+草布
+10
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+白雞之羽
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+柔軟的粗皮
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+鞣革
+8
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+結實的筋腱
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+枯骨
+9
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+骨片
+5
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+白珊瑚
+12
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+植物成長劑1型
+8
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+魚油
+8
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+黏膠
+8
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+楓樹樹汁
+3
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+岩鹽
+3
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+蒸餾水
+3
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+朱砂
+3
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+橡膠
+13
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+水銀
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+蜂巢
+5
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+桂皮
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+低語葡萄
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+雞胸肉
+58
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+尖叫菇
+5
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+蜂蜜
+2
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+水牛奶
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+山羊奶
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+雞蛋
+5
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+礦泉水
+4
+格里達尼亞：舊街 | 黑檀商店街素材商 |（x14，y8）
+獸脂蠟燭
+225
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+楓木原木
+2
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+梣木原木
+12
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+楓樹枝
+6
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+梣樹枝
+33
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+砂岩
+2
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+黑曜石
+6
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+青銅錠
+9
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+黃銅錠
+68
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+青銅鉚釘
+13
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+草線
+3
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+草布
+10
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+白雞之羽
+4
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+烏鴉之羽
+21
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+鞣革
+8
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+硬革
+31
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+枯骨
+9
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+骨片
+5
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+杜羊角
+23
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+植物成長劑1型
+8
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+魚油
+8
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+黏膠
+8
+格里達尼亞：新街 | 刻木匠行會供應商 |（x10，y12）
+百獸之血
+7
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+楓木木材
+9
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+梣木木材
+43
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+紅銅錠
+9
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+青銅錠
+9
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+青銅鉚釘
+13
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+黑鐵鉚釘
+13
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+草線
+3
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+草布
+10
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+柔軟的粗皮
+4
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+不光滑的粗皮
+15
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+結實的筋腱
+4
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+柔韌的筋腱
+22
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+骨片
+5
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+黏膠
+8
+格里達尼亞：舊街 | 製革匠行會供應商 |（x12，y8）
+橡膠
+13
+格里達尼亞：新街 | 花草商 |（x10，y11）
+康乃馨
+13
+格里達尼亞：新街 | 花草商 |（x10，y11）
+丁香花
+16
+格里達尼亞：新街 | 花草商 |（x10，y11）
+葵花籽
+4
+格里達尼亞：舊街 | 口哨磨坊磨坊工 |（x9，y7）
+黑麥粉
+2
+格里達尼亞：舊街 | 口哨磨坊磨坊工 |（x9，y7）
+小麥粉
+4
+格里達尼亞：舊街 | 口哨磨坊磨坊工 |（x9，y7）
+玉米粉
+57
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+楓木原木
+2
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+楓木木材
+9
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+錫礦
+2
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+銅礦
+2
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+砂岩
+2
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+花紋眼
+10
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+紅銅錠
+9
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+青銅錠
+9
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+青銅鉚釘
+13
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+莫柯草
+2
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+草線
+3
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+草布
+10
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+白雞之羽
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+柔軟的粗皮
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+鞣革
+8
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+結實的筋腱
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+枯骨
+9
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+骨片
+5
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+白珊瑚
+12
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+植物成長劑1型
+8
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+魚油
+8
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+黏膠
+8
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+楓樹樹汁
+3
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+岩鹽
+3
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+蒸餾水
+3
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+朱砂
+3
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+橡膠
+13
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+水銀
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+蜂巢
+5
+利姆薩·罗敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+桂皮
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+低語葡萄
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+雞胸肉
+58
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+尖叫菇
+5
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+蜂蜜
+2
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+水牛奶
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+山羊奶
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+雞蛋
+5
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+礦泉水
+4
+利姆薩·羅敏薩：下層甲板 | 東國際商販路素材商 |（x8，y11）
+獸脂蠟燭
+225
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+楓樹樹汁
+3
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+岩鹽
+3
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+蒸餾水
+3
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+蜂巢
+5
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+蜂蠟
+14
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+蝙蝠的翅膀
+21
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+桂皮
+4
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+大蒜
+5
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+嬰猴薄荷
+10
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+黑胡椒
+10
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+紅辣椒
+24
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+低語葡萄
+4
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+拉若西亞香橙
+8
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+可可豆
+12
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+橄欖
+16
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+黑麥
+4
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+小麥
+5
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+水牛豆
+11
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+栗鼠肉
+12
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+羊后腰肉
+22
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+渡渡鳥胸肉
+28
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+鼴鼠肉
+31
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+雞肉菌
+10
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+水牛奶
+4
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+山羊奶
+4
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+野洋蔥
+7
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+庫爾札斯胡蘿蔔
+12
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+食人魔南瓜
+14
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+紅寶石番茄
+16
+利姆薩·羅敏薩：上層甲板 | 烹調師行會供應商 |（x9，y8）
+謝爾達萊菠菜
+19
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+楓木木材
+9
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+梣木木材
+43
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+錫礦
+2
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+銅礦
+2
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+砂岩磨刀石
+7
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+黃銅礦
+68
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+青銅礦
+32
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+草布
+10
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+棉布
+52
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+鞣革
+8
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+硬革
+31
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+骨片
+5
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+杜羊角
+23
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+魚油
+8
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+黏膠
+8
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+水母油
+38
+利姆薩·羅敏薩：上層甲板 | 鍛鐵匠行會供應商 |（x10，y15）
+丁香油
+7
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+楓木木材
+9
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+梣木木材
+43
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+錫礦
+2
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+銅礦
+2
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+鐵礦
+18
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+紅銅礦
+9
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+黃銅礦
+68
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+草布
+10
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+鞣革
+8
+利姆薩·羅敏薩：上層甲板 | 鑄甲匠行會供應商 |（x10，y15）
+硬革
+31
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+手指蝦
+8
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+亞拉戈蝸牛
+10
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+綠樹蟾蜍
+10
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+公主鱒
+10
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+皮皮拉魚
+14
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+紅蝲蛄
+16
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+黃銅泥鰍
+18
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+白妙鯉
+21
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+虎紋鳕
+36
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+蝲蛄
+6
+利姆薩·羅敏薩：上層甲板 | 鏡海魚店魚商 |（x9，y8）
+幽暗蝦虎
+12
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+青盲頭蟹腿
+375
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+沙地巨蟲之牙
+224
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+魔界花的捲鬚
+128
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+蟻酸
+141
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+榴彈怪的灰
+216
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+撒溝厲鼠尾草
+168
+利姆薩·羅敏薩：上層甲板 | 七賢堂草藥商人 |（x11，y8）
+黑松露
+356`;
+
+      // 解析數據函數
+      const getParsedShopData = () => {
+        const lines = RAW_DATA_BLOCK.split('\n').filter(line => line.trim() !== '');
+        const items = [];
+
+        for (let i = 0; i < lines.length; i += 3) {
+          if (i + 2 >= lines.length) break;
+
+          const locRaw = lines[i].trim();
+          const itemName = lines[i + 1].trim();
+          const priceStr = lines[i + 2].trim();
+          const price = parseInt(priceStr, 10) || 0;
+
+          const parts = locRaw.split('|').map(p => p.trim());
+          let city = "Unknown";
+          let location = "Unknown";
+          let npc_name = "Unknown";
+
+          if (parts.length >= 1) {
+             const cityParts = parts[0].split('：');
+             if (cityParts.length > 0) city = cityParts[0].trim();
+             location = parts[0]; 
+             if(cityParts.length > 1) {
+                 location = cityParts[1].trim();
+             }
+             if (parts.length >= 3) {
+                 location = `${location} ${parts[2]}`;
+             }
+          }
+
+          if (parts.length >= 2) {
+              npc_name = parts[1].trim();
+          }
+
+          items.push({
+            item_name: itemName,
+            price: price,
+            npc_name: npc_name,
+            city: city,
+            location: location,
+            full_location_raw: locRaw
+          });
+        }
+        return items;
+      };
+
+      // 獲取唯一物品列表
+      const getUniqueItems = (data) => {
+          const names = new Set(data.map(d => d.item_name));
+          return Array.from(names).sort();
+      };
+
+      // ==========================================
+      // 3. 演算法邏輯 (Optimization Algorithm)
+      // ==========================================
+      const calculateOptimalPath = (allShopData, cart) => {
+        const needs = new Map();
+        cart.forEach(c => {
+          if (c.quantity > 0) needs.set(c.item_name, c.quantity);
+        });
+
+        const routeSteps = [];
+        let totalCost = 0;
+
+        const npcInventory = new Map();
+
+        allShopData.forEach(item => {
+          const npcKey = `${item.city}|${item.npc_name}|${item.location}`;
+          if (!npcInventory.has(npcKey)) {
+            npcInventory.set(npcKey, { info: item, items: new Map() });
+          }
+          npcInventory.get(npcKey)?.items.set(item.item_name, item.price);
+        });
+
+        while (needs.size > 0) {
+          let bestNPCKey = null;
+          let maxCoverCount = -1;
+          
+          for (const [key, data] of npcInventory.entries()) {
+            let coverCount = 0;
+            for (const neededItem of needs.keys()) {
+              if (data.items.has(neededItem)) {
+                coverCount++;
+              }
+            }
+
+            if (coverCount > maxCoverCount) {
+              maxCoverCount = coverCount;
+              bestNPCKey = key;
+            }
+          }
+
+          if (!bestNPCKey || maxCoverCount === 0) {
+            break; 
+          }
+
+          const chosenNPC = npcInventory.get(bestNPCKey);
+          const buyingFromThisNPC = [];
+          let npcSubtotal = 0;
+
+          const currentNeeds = Array.from(needs.entries());
+          
+          for (const [itemName, qty] of currentNeeds) {
+            if (chosenNPC.items.has(itemName)) {
+              const price = chosenNPC.items.get(itemName);
+              const cost = price * qty;
+              
+              buyingFromThisNPC.push({
+                name: itemName,
+                quantity: qty,
+                unit_price: price,
+                cost: cost
+              });
+
+              npcSubtotal += cost;
+              needs.delete(itemName);
+            }
+          }
+
+          totalCost += npcSubtotal;
+          routeSteps.push({
+            npc_name: chosenNPC.info.npc_name,
+            city: chosenNPC.info.city,
+            location: chosenNPC.info.location,
+            items_to_buy: buyingFromThisNPC,
+            subtotal: npcSubtotal
+          });
+        }
+
+        return {
+          totalShops: routeSteps.length,
+          totalCost: totalCost,
+          routes: routeSteps
+        };
+      };
+
+      // ==========================================
+      // 4. UI 元件 (Components)
+      // ==========================================
+      
+      const ItemRow = React.memo(({ name, quantity, onQuantityChange }) => {
+        return (
+          <div className="flex items-center justify-between p-3 bg-slate-800 rounded-lg border border-slate-700 hover:border-indigo-500 transition-colors">
+            <div className="flex flex-col">
+              <span className="font-medium text-slate-200">{name}</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <button 
+                onClick={() => onQuantityChange(name, Math.max(0, quantity - 1))}
+                className="w-8 h-8 flex items-center justify-center bg-slate-700 hover:bg-slate-600 rounded text-slate-200"
+              >
+                -
+              </button>
+              <input
+                type="number"
+                min="0"
+                value={quantity}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value, 10);
+                  onQuantityChange(name, isNaN(val) ? 0 : Math.max(0, val));
+                }}
+                className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-center text-white focus:outline-none focus:border-indigo-500"
+              />
+              <button 
+                onClick={() => onQuantityChange(name, quantity + 1)}
+                className="w-8 h-8 flex items-center justify-center bg-slate-700 hover:bg-slate-600 rounded text-slate-200"
+              >
+                +
+              </button>
+            </div>
+          </div>
+        );
+      });
+
+      const ResultsSection = ({ result }) => {
+        if (!result) return null;
+
+        return (
+          <div className="mt-8 bg-slate-900 rounded-xl border border-indigo-900/50 p-6 shadow-2xl">
+            <h2 className="text-2xl font-bold text-indigo-400 mb-6 flex items-center">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              最優購買方案
+            </h2>
+
+            <div className="grid grid-cols-2 gap-4 mb-8">
+              <div className="bg-slate-800 p-4 rounded-lg border border-slate-700 text-center">
+                <div className="text-slate-400 text-sm mb-1">需訪問商店</div>
+                <div className="text-3xl font-bold text-white">{result.totalShops}</div>
+              </div>
+              <div className="bg-slate-800 p-4 rounded-lg border border-slate-700 text-center">
+                <div className="text-slate-400 text-sm mb-1">預估總花費</div>
+                <div className="text-3xl font-bold text-yellow-500">{result.totalCost.toLocaleString()} G</div>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              {result.routes.map((step, index) => (
+                <div key={index} className="bg-slate-800 rounded-lg overflow-hidden border border-slate-700">
+                  <div className="bg-slate-750 px-4 py-3 border-b border-slate-700 flex justify-between items-start md:items-center flex-col md:flex-row gap-2">
+                    <div className="flex items-center">
+                      <span className="bg-indigo-600 text-xs font-bold px-2 py-1 rounded mr-3 h-fit">STEP {index + 1}</span>
+                      <div>
+                        <h3 className="font-bold text-lg text-white">{step.city}</h3>
+                        <div className="text-sm text-slate-400">
+                          <span className="text-indigo-300 font-medium">{step.npc_name}</span> • {step.location}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-sm text-slate-400">小計: </span>
+                      <span className="text-yellow-400 font-mono font-bold">{step.subtotal.toLocaleString()} G</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4">
+                    <table className="w-full text-sm text-left text-slate-300">
+                      <thead className="text-xs text-slate-500 uppercase bg-slate-800/50 border-b border-slate-700">
+                        <tr>
+                          <th className="px-2 py-2">物品</th>
+                          <th className="px-2 py-2 text-center">數量</th>
+                          <th className="px-2 py-2 text-right">單價</th>
+                          <th className="px-2 py-2 text-right">金額</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {step.items_to_buy.map((item, idx) => (
+                          <tr key={idx} className="border-b border-slate-700/50 last:border-none hover:bg-slate-700/30">
+                            <td className="px-2 py-2 font-medium text-white">{item.name}</td>
+                            <td className="px-2 py-2 text-center">{item.quantity}</td>
+                            <td className="px-2 py-2 text-right text-slate-400">{item.unit_price} G</td>
+                            <td className="px-2 py-2 text-right font-mono text-yellow-500/90">{item.cost.toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      // ==========================================
+      // 5. 主程式 (App)
+      // ==========================================
+      const App = () => {
+        const [searchTerm, setSearchTerm] = useState('');
+        const [cartMap, setCartMap] = useState(new Map());
+        const [result, setResult] = useState(null);
+        
+        // Ref for auto-scrolling
+        const resultsRef = useRef(null);
+
+        const shopData = useMemo(() => getParsedShopData(), []);
+        const allUniqueItemNames = useMemo(() => getUniqueItems(shopData), [shopData]);
+
+        const handleQuantityChange = useCallback((name, qty) => {
+          setCartMap(prev => {
+            const newMap = new Map(prev);
+            if (qty <= 0) {
+              newMap.delete(name);
+            } else {
+              newMap.set(name, qty);
+            }
+            return newMap;
+          });
+          if (result) setResult(null);
+        }, [result]);
+
+        const handleCalculate = () => {
+          if (cartMap.size === 0) return;
+
+          const cartItems = Array.from(cartMap.entries()).map(([name, qty]) => ({
+            item_name: name,
+            quantity: qty,
+            price: 0
+          }));
+
+          const optimized = calculateOptimalPath(shopData, cartItems);
+          setResult(optimized);
+          
+          // 自動滾動到結果區域
+          setTimeout(() => {
+            if (resultsRef.current) {
+              resultsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          }, 100);
+        };
+
+        const handleClearCart = () => {
+          if (window.confirm("確定要清空所有已選物品嗎？")) {
+            setCartMap(new Map());
+            setResult(null);
+          }
+        };
+
+        const displayItems = useMemo(() => {
+          const term = searchTerm.toLowerCase();
+          
+          let filtered = allUniqueItemNames.filter(name => 
+            name.toLowerCase().includes(term) || 
+            (cartMap.has(name) && cartMap.get(name) > 0)
+          );
+
+          // 已取消將已選取項目置頂的排序邏輯，僅保留原始字母順序
+
+          if (!searchTerm) {
+              return filtered.slice(0, 50);
+          }
+          return filtered;
+        }, [allUniqueItemNames, searchTerm, cartMap]);
+
+        const totalSelectedItems = cartMap.size;
+
+        return (
+          <div className="max-w-4xl mx-auto p-4 pb-32">
+            <header className="mb-8 text-center pt-8">
+              <h1 className="text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-purple-400 mb-2">
+                FF14 素材購買路徑優化器
+              </h1>
+              <p className="text-slate-400">
+                輸入所需素材數量，自動計算最少傳送次數的購買方案。
+              </p>
+            </header>
+
+            <div className="sticky top-4 z-10 bg-slate-950/90 backdrop-blur-md p-4 rounded-xl border border-slate-800 shadow-lg mb-6">
+              <div className="flex flex-col md:flex-row gap-4">
+                <div className="relative flex-grow">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <svg className="h-5 w-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                  </div>
+                  <input
+                    type="text"
+                    className="block w-full pl-10 pr-3 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+                    placeholder="搜尋素材名稱 (例如: 銅沙)..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                   <button
+                    onClick={handleClearCart}
+                    disabled={totalSelectedItems === 0}
+                    className="px-4 py-3 bg-slate-800 text-slate-300 rounded-lg font-semibold hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+              {displayItems.map(name => (
+                <ItemRow
+                  key={name}
+                  name={name}
+                  quantity={cartMap.get(name) || 0}
+                  onQuantityChange={handleQuantityChange}
+                />
+              ))}
+              {!searchTerm && allUniqueItemNames.length > 50 && (
+                <div className="col-span-full text-center text-slate-500 py-4 italic">
+                  ... 請輸入關鍵詞搜尋更多素材 ...
+                </div>
+              )}
+              {displayItems.length === 0 && (
+                 <div className="col-span-full text-center text-slate-500 py-8">
+                   未找到相關素材
+                 </div>
+              )}
+            </div>
+
+            <div ref={resultsRef}>
+              <ResultsSection result={result} />
+            </div>
+
+            <div className={`fixed bottom-0 left-0 right-0 bg-slate-900 border-t border-slate-800 p-4 shadow-xl transition-transform transform ${totalSelectedItems > 0 ? 'translate-y-0' : 'translate-y-full'}`}>
+              <div className="max-w-4xl mx-auto flex justify-between items-center">
+                <div>
+                  <span className="text-slate-400 text-sm">已選素材:</span>
+                  <span className="ml-2 text-2xl font-bold text-white">{totalSelectedItems}</span>
+                  <span className="ml-1 text-slate-400 text-sm">種</span>
+                </div>
+                <button
+                  onClick={handleCalculate}
+                  className="px-8 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg shadow-lg hover:shadow-indigo-500/30 transition-all flex items-center"
+                >
+                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 7m0 13V7m0 0L9.553 4.553A1 1 0 009 3.553V15" />
+                  </svg>
+                  計算最優路徑
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // 6. 啟動應用
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  <script type="module" src="/index.tsx"></script>
+</body>
+</html>
